@@ -2,7 +2,7 @@ import time
 import requests
 
 from models import Page
-from checkers import TitleChecker, ImageAltChecker
+from checkers import TitleChecker, ImageAltChecker, BrokenLinkChecker, SpeedChecker
 
 
 def fetch(url: str) -> Page:
@@ -14,11 +14,11 @@ def fetch(url: str) -> Page:
 
 
 if __name__ == "__main__":
-    page = fetch("https://example.com")
+    page = fetch("http://localhost:8000/demo/bad.html")
     print(f"Завантажено {page.url}: статус {page.status}, {page.load_time:.2f} с")
 
     # список різних checker'ів — але працюємо з ними однаково
-    checkers = [TitleChecker(), ImageAltChecker()]
+    checkers = [TitleChecker(), ImageAltChecker(), BrokenLinkChecker(), SpeedChecker()]
 
     for checker in checkers:
         issues = checker.check(page)          # <-- поліморфізм тут

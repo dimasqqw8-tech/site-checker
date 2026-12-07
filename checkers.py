@@ -1,5 +1,9 @@
 from abc import ABC, abstractmethod
+from urllib.parse import urljoin, urlparse
+
+import requests
 from bs4 import BeautifulSoup
+
 from models import Page, Issue
 
 
@@ -53,3 +57,65 @@ class ImageAltChecker(BaseChecker):
                     fix='Додай опис: <img src="..." alt="що на картинці">',
                 ))
         return issues
+
+
+class BrokenLinkChecker(BaseChecker):
+    """Перевіряє, чи посилання на сторінці не ведуть у 404/500."""
+
+    name = "broken-links"
+
+    def __init__(self, max_links: int = 30):
+        self.max_links = max_links  # ліміт, щоб не чекати вічність
+
+    def check(self, page: Page) -> list[Issue]:
+        issues = []
+        links = self._collect_links(page)[: self.max_links]
+        for link in links:
+            status = self._status_of(link)
+            if status is None or status >= 400:
+                issues.append(Issue(
+                    url=page.url,
+                    kind="BROKEN_LINK",
+                    message=f"Бите посилання ({status or 'недоступне'}): {link}",
+                    fix="Виправ адресу посилання або прибери його зі сторінки",
+                ))
+        return issues
+
+    def _collect_links(self, page: Page) -> list[str]:
+        """Збирає всі http(s)-посилання, перетворює відносні на повні."""
+        result = []
+        for a in self._soup(page).find_all("a", href=True):
+            full = urljoin(page.url, a["href"])  # "/about" -> "https://site.com/about"
+            if urlparse(full).scheme in ("http", "https") and full not in result:
+                result.append(full)
+        return result
+
+    def _status_of(self, link: str) -> int | None:
+        """Повертає HTTP-код посилання або None, якщо сайт не відповів."""
+        try:
+            resp = requests.head(link, timeout=5, allow_redirects=True)
+            if resp.status_code in (403, 405):  # деякі сайти не люблять HEAD
+                resp = requests.get(link, timeout=5)
+            return resp.status_code
+        except requests.RequestException:
+            return None
+
+
+class SpeedChecker(BaseChecker):
+    """Позначає сторінки, які вантажаться повільно."""
+
+    name = "speed"
+
+    def __init__(self, limit_sec: float = 2.0):
+        self.limit_sec = limit_sec
+
+    def check(self, page: Page) -> list[Issue]:
+        if page.load_time > self.limit_sec:
+            return [Issue(
+                url=page.url,
+                kind="SLOW_PAGE",
+                message=f"Сторінка вантажиться {page.load_time:.2f} с "
+                        f"(норма до {self.limit_sec} с)",
+                fix="Стисни картинки, увімкни кешування, зменш кількість скриптів",
+            )]
+        return []
